@@ -155,6 +155,10 @@
             </div>
             <div id="prompt-card-body" class="prompt-card-body">
               <p id="prompt-text" class="prompt-text">---</p>
+              <div id="prompt-note" class="prompt-note hidden">
+                <span class="prompt-note-label">注釈</span>
+                <p id="prompt-note-text" class="prompt-note-text"></p>
+              </div>
             </div>
             <button id="btn-reveal-card" class="reveal-overlay" type="button">
               <span class="reveal-icon">TAP</span>
@@ -232,9 +236,9 @@
           <button type="button" class="icon-btn" data-close-modal="modal-deck" aria-label="閉じる">✕</button>
         </div>
         <p class="modal-desc">
-          1行につき1つのお題を入力してください。友達との内輪ネタや好きなお題リストをまとめて貼り付けられます。
+          1行につき1つのお題を入力してください。注釈を付けたい場合は <code>お題 | 注釈</code> のように <code>|</code> で区切るとカード下部に表示されます。
         </p>
-        <textarea id="deck-textarea" class="deck-textarea" rows="10" placeholder="1行に1つお題を入力..."></textarea>
+        <textarea id="deck-textarea" class="deck-textarea" rows="10" placeholder="お題のみ&#10;お題 | 注釈や解説テキスト"></textarea>
         <div class="modal-meta-row">
           <span>合計: <strong id="deck-editor-count">0</strong> 件</span>
           <button id="btn-reset-sample-deck" type="button" class="btn-text">サンプルお題に戻す</button>

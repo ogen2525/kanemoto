@@ -58,6 +58,8 @@ const el = {
   cardReaderLabel: document.getElementById("card-reader-label"),
   cardIndexLabel: document.getElementById("card-index-label"),
   promptText: document.getElementById("prompt-text"),
+  promptNote: document.getElementById("prompt-note"),
+  promptNoteText: document.getElementById("prompt-note-text"),
   btnRevealCard: document.getElementById("btn-reveal-card"),
   readerControls: document.getElementById("reader-controls"),
   btnNextTurn: document.getElementById("btn-next-turn"),
@@ -143,11 +145,34 @@ function getCurrentReaderId(room) {
   return order[room.game.turnIndex % order.length] || null;
 }
 
+function parsePromptEntry(entry) {
+  if (entry && typeof entry === "object") {
+    return {
+      text: String(entry.text || "").trim(),
+      note: String(entry.note || "").trim()
+    };
+  }
+  const str = String(entry ?? "").trim();
+  const sepIdx = str.search(/[|｜]/);
+  if (sepIdx !== -1) {
+    return {
+      text: str.slice(0, sepIdx).trim(),
+      note: str.slice(sepIdx + 1).trim()
+    };
+  }
+  return { text: str, note: "" };
+}
+
+function formatPromptForEditor(entry) {
+  const { text, note } = parsePromptEntry(entry);
+  return note ? `${text} | ${note}` : text;
+}
+
 function getCurrentPrompt(room) {
   const deck = room?.game?.shuffledDeck || [];
-  if (deck.length === 0) return "お題がありません";
+  if (deck.length === 0) return { text: "お題がありません", note: "" };
   const idx = (room.game.deckCursor || 0) % deck.length;
-  return deck[idx];
+  return parsePromptEntry(deck[idx]);
 }
 
 function renderHearts(lives, maxLives) {
@@ -431,7 +456,7 @@ async function recordLaugh(targetPlayerId) {
     const target = room.players?.[targetPlayerId];
     if (!target || target.lives <= 0) return room;
 
-    const currentPrompt = getCurrentPrompt(room);
+    const currentPrompt = getCurrentPrompt(room).text;
     target.lives = Math.max(0, target.lives - 1);
     if (target.lives === 0) {
       target.eliminatedAt = Date.now();
@@ -612,18 +637,26 @@ function renderGame(room) {
   if (isMyTurn) {
     el.btnRevealCard.classList.toggle("hidden", revealed);
     el.promptText.classList.remove("is-hidden-text");
-    el.promptText.textContent = prompt;
+    el.promptText.textContent = prompt.text;
+    el.promptNote.classList.toggle("hidden", !prompt.note);
+    el.promptNoteText.textContent = prompt.note;
   } else {
     el.btnRevealCard.classList.add("hidden");
     if (!revealed) {
       el.promptText.classList.add("is-hidden-text");
       el.promptText.textContent = `${reader ? reader.name : "読み手"} がカードをめくるのを待っています…`;
+      el.promptNote.classList.add("hidden");
+      el.promptNoteText.textContent = "";
     } else if (visibility === "reader") {
       el.promptText.classList.add("is-hidden-text");
       el.promptText.textContent = "読み上げを聞いて耐えてください！";
+      el.promptNote.classList.add("hidden");
+      el.promptNoteText.textContent = "";
     } else {
       el.promptText.classList.remove("is-hidden-text");
-      el.promptText.textContent = prompt;
+      el.promptText.textContent = prompt.text;
+      el.promptNote.classList.toggle("hidden", !prompt.note);
+      el.promptNoteText.textContent = prompt.note;
     }
   }
 
@@ -715,7 +748,7 @@ function bindEvents() {
   // Deck Modal
   el.btnOpenDeck.addEventListener("click", () => {
     const currentDeck = state.room?.deck || SAMPLE_DECK;
-    el.deckTextarea.value = currentDeck.join("\n");
+    el.deckTextarea.value = currentDeck.map(formatPromptForEditor).join("\n");
     el.deckEditorCount.textContent = String(currentDeck.length);
     openModal(el.modalDeck);
   });
@@ -729,7 +762,7 @@ function bindEvents() {
   });
 
   el.btnResetSampleDeck.addEventListener("click", () => {
-    el.deckTextarea.value = SAMPLE_DECK.join("\n");
+    el.deckTextarea.value = SAMPLE_DECK.map(formatPromptForEditor).join("\n");
     el.deckEditorCount.textContent = String(SAMPLE_DECK.length);
   });
 
