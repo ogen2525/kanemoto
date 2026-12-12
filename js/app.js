@@ -207,6 +207,50 @@ function getCurrentPrompt(room) {
   return parsePromptEntry(deck[idx]);
 }
 
+const FONT_SPEC = '400 32px "Dela Gothic One"';
+let fontRenderSeq = 0;
+
+function preloadDisplayFont(text, timeoutMs = 450) {
+  if (!text || !document.fonts || typeof document.fonts.load !== "function") {
+    return Promise.resolve();
+  }
+  const loadPromise = document.fonts.load(FONT_SPEC, text).catch(() => {});
+  const timeoutPromise = new Promise((resolve) => setTimeout(resolve, timeoutMs));
+  return Promise.race([loadPromise, timeoutPromise]);
+}
+
+function preloadUpcomingPrompts(deck, startIdx, count = 6) {
+  if (!Array.isArray(deck) || deck.length === 0) return;
+  let combined = "";
+  const limit = Math.min(count, deck.length);
+  for (let i = 0; i < limit; i++) {
+    const entry = parsePromptEntry(deck[(startIdx + i) % deck.length]);
+    combined += entry.text;
+  }
+  if (combined) {
+    preloadDisplayFont(combined, 1200);
+  }
+}
+
+function setPromptTextSafely(targetEl, text) {
+  const mySeq = ++fontRenderSeq;
+  targetEl.dataset.renderSeq = String(mySeq);
+
+  if (!text || !document.fonts || typeof document.fonts.check !== "function" || document.fonts.check(FONT_SPEC, text)) {
+    targetEl.classList.remove("is-font-loading");
+    targetEl.textContent = text;
+    return;
+  }
+
+  targetEl.classList.add("is-font-loading");
+  targetEl.textContent = text;
+  preloadDisplayFont(text, 450).then(() => {
+    if (targetEl.dataset.renderSeq === String(mySeq)) {
+      targetEl.classList.remove("is-font-loading");
+    }
+  });
+}
+
 function renderHearts(lives, maxLives) {
   if (lives <= 0) return "OUT";
   return "♥".repeat(lives) + "♡".repeat(Math.max(0, maxLives - lives));
@@ -665,28 +709,31 @@ function renderGame(room) {
   // Card
   el.cardReaderLabel.textContent = `読み手: ${reader ? reader.name : "---"}`;
   el.cardIndexLabel.textContent = `#${(room.game?.deckCursor || 0) + 1}`;
+  preloadUpcomingPrompts(room.game?.shuffledDeck || [], room.game?.deckCursor || 0, 6);
 
   if (isMyTurn) {
     el.btnRevealCard.classList.toggle("hidden", revealed);
     el.promptText.classList.remove("is-hidden-text");
-    el.promptText.textContent = prompt.text;
+    setPromptTextSafely(el.promptText, prompt.text);
     el.promptNote.classList.toggle("hidden", !prompt.note);
     el.promptNoteText.textContent = prompt.note;
   } else {
     el.btnRevealCard.classList.add("hidden");
     if (!revealed) {
+      el.promptText.classList.remove("is-font-loading");
       el.promptText.classList.add("is-hidden-text");
       el.promptText.textContent = `${reader ? reader.name : "読み手"} がカードをめくるのを待っています…`;
       el.promptNote.classList.add("hidden");
       el.promptNoteText.textContent = "";
     } else if (visibility === "reader") {
+      el.promptText.classList.remove("is-font-loading");
       el.promptText.classList.add("is-hidden-text");
       el.promptText.textContent = "読み上げを聞いて耐えてください！";
       el.promptNote.classList.add("hidden");
       el.promptNoteText.textContent = "";
     } else {
       el.promptText.classList.remove("is-hidden-text");
-      el.promptText.textContent = prompt.text;
+      setPromptTextSafely(el.promptText, prompt.text);
       el.promptNote.classList.toggle("hidden", !prompt.note);
       el.promptNoteText.textContent = prompt.note;
     }
@@ -770,10 +817,11 @@ function startSolo() {
 function renderSolo() {
   const total = state.solo.shuffledDeck.length;
   const entry = parsePromptEntry(state.solo.shuffledDeck[state.solo.cursor]);
+  preloadUpcomingPrompts(state.solo.shuffledDeck, state.solo.cursor, 6);
   el.soloStreakNum.textContent = String(state.solo.streak);
   el.soloBestNum.textContent = String(state.solo.best);
   el.soloCardProgress.textContent = `${state.solo.cursor + 1} / ${total}`;
-  el.soloPromptText.textContent = entry.text;
+  setPromptTextSafely(el.soloPromptText, entry.text);
   el.soloPromptNote.classList.toggle("hidden", !entry.note);
   el.soloPromptNoteText.textContent = entry.note;
 }

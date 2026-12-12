@@ -21,7 +21,7 @@
   --radius-md: 16px;
   --radius-lg: 22px;
   --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Noto Sans CJK JP", "Yu Gothic", "Meiryo", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Yu Gothic", "Meiryo", sans-serif;
+  --font-display: "Dela Gothic One", "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Yu Gothic", "Meiryo", sans-serif;
 }
 
 *,
@@ -54,6 +54,7 @@ body {
   display: flex;
   flex-direction: column;
   position: relative;
+  font-synthesis-weight: none;
 }
 
 /* Top Bar */
@@ -740,11 +741,17 @@ body {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 900;
+  font-synthesis-weight: none;
   font-size: clamp(1.35rem, 6vw, 1.85rem);
   line-height: 1.4;
   color: var(--bg-navy);
   word-break: auto-phrase;
   overflow-wrap: anywhere;
+  transition: opacity 0.12s ease;
+}
+
+.prompt-text.is-font-loading {
+  opacity: 0;
 }
 
 .prompt-text.is-hidden-text {
