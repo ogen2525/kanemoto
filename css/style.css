@@ -1107,3 +1107,60 @@ body {
 .hidden {
   display: none !important;
 }
+
+/* Solo Mode */
+.solo-entry-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.solo-entry-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.solo-entry-desc {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.btn-accent {
+  background: var(--accent-gold);
+  color: var(--bg-navy);
+  box-shadow: 0 4px 12px rgba(201, 145, 0, 0.24);
+}
+
+.btn-accent:hover:not(:disabled) {
+  background: var(--accent-gold-dark);
+  color: var(--ink-inverse);
+}
+
+.record-badge {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  color: var(--bg-navy);
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+}
+
+.solo-out-prompt {
+  margin: 10px 0 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  color: var(--bg-navy);
+}
+
+.solo-out-note {
+  margin: 8px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+}

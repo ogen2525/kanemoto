@@ -56,6 +56,16 @@
           </div>
         </div>
 
+        <div class="panel solo-entry-panel">
+          <div class="solo-entry-info">
+            <div class="panel-title">ひとりで遊ぶ（ソロモード）</div>
+            <p class="solo-entry-desc">部屋を作らず1人で連続チャレンジ！何問耐えられるか記録に挑戦。</p>
+          </div>
+          <button id="btn-start-solo" class="btn btn-accent btn-lg" type="button">
+            ひとりで挑戦する
+          </button>
+        </div>
+
         <div id="local-mode-notice" class="notice-card">
           <div class="notice-title">ローカルテストモードで動作中</div>
           <p class="notice-text">Firebase未設定のため、同じブラウザの別タブ同士でリアルタイム同期テストができます。スマホ同士で遊ぶには <code>js/firebase-config.js</code> にFirebase設定を貼り付けてください。</p>
@@ -209,6 +219,76 @@
             同じ部屋でもう一度遊ぶ
           </button>
           <button id="btn-exit-game" class="btn btn-secondary" type="button">
+            トップ画面へ戻る
+          </button>
+        </div>
+      </section>
+
+      <!-- SOLO PLAY VIEW -->
+      <section id="view-solo" class="view" aria-label="一人用モード">
+        <div class="game-status-bar">
+          <div class="turn-pill">
+            連続クリア <strong id="solo-streak-num">0</strong>
+          </div>
+          <div class="alive-pill">
+            BEST <strong id="solo-best-num">0</strong>
+          </div>
+          <button id="btn-solo-exit" class="btn-text-danger" type="button">終了</button>
+        </div>
+
+        <div class="turn-banner is-my-turn">
+          <span>声に出して読み上げよう！耐えたら「次のお題へ」</span>
+        </div>
+
+        <div class="card-stage">
+          <div class="prompt-card">
+            <div class="card-top-meta">
+              <span>ソロモード</span>
+              <span id="solo-card-progress">1 / 1</span>
+            </div>
+            <div class="prompt-card-body">
+              <p id="solo-prompt-text" class="prompt-text">---</p>
+              <div id="solo-prompt-note" class="prompt-note hidden">
+                <span class="prompt-note-label">注釈</span>
+                <p id="solo-prompt-note-text" class="prompt-note-text"></p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="game-controls">
+          <button id="btn-solo-next" class="btn btn-primary btn-lg" type="button">
+            耐えた！次のお題へ →
+          </button>
+          <button id="btn-solo-laugh" class="btn btn-danger btn-lg" type="button">
+            笑ってしまった！（OUT）
+          </button>
+          <button id="btn-solo-edit-deck" class="btn btn-secondary" type="button">
+            お題を編集する
+          </button>
+        </div>
+      </section>
+
+      <!-- SOLO RESULT VIEW -->
+      <section id="view-solo-result" class="view" aria-labelledby="solo-result-score">
+        <div class="winner-card">
+          <div id="solo-result-kicker" class="winner-kicker">SOLO RESULT</div>
+          <h2 id="solo-result-score" class="winner-name">0 問連続クリア</h2>
+          <p id="solo-result-caption" class="winner-caption">自己ベスト: 0 問</p>
+          <div id="solo-new-record" class="record-badge hidden">NEW RECORD!</div>
+        </div>
+
+        <div id="solo-out-panel" class="panel">
+          <h3 class="panel-title">笑ってしまったお題</h3>
+          <p id="solo-out-prompt" class="solo-out-prompt">---</p>
+          <p id="solo-out-note" class="solo-out-note hidden"></p>
+        </div>
+
+        <div class="result-footer">
+          <button id="btn-solo-retry" class="btn btn-primary btn-lg" type="button">
+            もう一回挑戦する
+          </button>
+          <button id="btn-solo-home" class="btn btn-secondary" type="button">
             トップ画面へ戻る
           </button>
         </div>

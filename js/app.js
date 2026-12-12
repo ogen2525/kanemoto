@@ -18,7 +18,16 @@ const state = {
   roomCode: null,
   room: null,
   unsubscribe: null,
-  lastHandledEventId: null
+  lastHandledEventId: null,
+  deckEditorContext: "room",
+  solo: {
+    active: false,
+    sourceDeck: null,
+    shuffledDeck: [],
+    cursor: 0,
+    streak: 0,
+    best: Number(localStorage.getItem("warattara_solo_best") || 0)
+  }
 };
 
 // DOM References
@@ -29,13 +38,16 @@ const el = {
     home: document.getElementById("view-home"),
     lobby: document.getElementById("view-lobby"),
     game: document.getElementById("view-game"),
-    result: document.getElementById("view-result")
+    result: document.getElementById("view-result"),
+    solo: document.getElementById("view-solo"),
+    soloResult: document.getElementById("view-solo-result")
   },
   // Home
   inputNickname: document.getElementById("input-nickname"),
   inputRoomCode: document.getElementById("input-room-code"),
   btnCreateRoom: document.getElementById("btn-create-room"),
   btnJoinRoom: document.getElementById("btn-join-room"),
+  btnStartSolo: document.getElementById("btn-start-solo"),
   // Lobby
   lobbyRoomCode: document.getElementById("lobby-room-code"),
   btnCopyInvite: document.getElementById("btn-copy-invite"),
@@ -71,6 +83,26 @@ const el = {
   resultRankingList: document.getElementById("result-ranking-list"),
   btnBackToLobby: document.getElementById("btn-back-to-lobby"),
   btnExitGame: document.getElementById("btn-exit-game"),
+  // Solo
+  soloStreakNum: document.getElementById("solo-streak-num"),
+  soloBestNum: document.getElementById("solo-best-num"),
+  soloCardProgress: document.getElementById("solo-card-progress"),
+  soloPromptText: document.getElementById("solo-prompt-text"),
+  soloPromptNote: document.getElementById("solo-prompt-note"),
+  soloPromptNoteText: document.getElementById("solo-prompt-note-text"),
+  btnSoloNext: document.getElementById("btn-solo-next"),
+  btnSoloLaugh: document.getElementById("btn-solo-laugh"),
+  btnSoloEditDeck: document.getElementById("btn-solo-edit-deck"),
+  btnSoloExit: document.getElementById("btn-solo-exit"),
+  soloResultKicker: document.getElementById("solo-result-kicker"),
+  soloResultScore: document.getElementById("solo-result-score"),
+  soloResultCaption: document.getElementById("solo-result-caption"),
+  soloNewRecord: document.getElementById("solo-new-record"),
+  soloOutPanel: document.getElementById("solo-out-panel"),
+  soloOutPrompt: document.getElementById("solo-out-prompt"),
+  soloOutNote: document.getElementById("solo-out-note"),
+  btnSoloRetry: document.getElementById("btn-solo-retry"),
+  btnSoloHome: document.getElementById("btn-solo-home"),
   // Modals & Overlays
   modalDeck: document.getElementById("modal-deck"),
   deckTextarea: document.getElementById("deck-textarea"),
@@ -713,10 +745,99 @@ function escapeHtml(str) {
     .replaceAll('"', "&quot;");
 }
 
+// Solo Mode
+function getSoloSourceDeck() {
+  if (state.solo.sourceDeck && state.solo.sourceDeck.length > 0) {
+    return state.solo.sourceDeck;
+  }
+  return SAMPLE_DECK;
+}
+
+function startSolo() {
+  const deck = getSoloSourceDeck();
+  if (!deck || deck.length === 0) {
+    showToast("お題がありません");
+    return;
+  }
+  state.solo.active = true;
+  state.solo.shuffledDeck = shuffleArray(deck);
+  state.solo.cursor = 0;
+  state.solo.streak = 0;
+  renderSolo();
+  switchView("solo");
+}
+
+function renderSolo() {
+  const total = state.solo.shuffledDeck.length;
+  const entry = parsePromptEntry(state.solo.shuffledDeck[state.solo.cursor]);
+  el.soloStreakNum.textContent = String(state.solo.streak);
+  el.soloBestNum.textContent = String(state.solo.best);
+  el.soloCardProgress.textContent = `${state.solo.cursor + 1} / ${total}`;
+  el.soloPromptText.textContent = entry.text;
+  el.soloPromptNote.classList.toggle("hidden", !entry.note);
+  el.soloPromptNoteText.textContent = entry.note;
+}
+
+function soloNext() {
+  if (!state.solo.active) return;
+  state.solo.streak += 1;
+  if (state.solo.cursor + 1 >= state.solo.shuffledDeck.length) {
+    showSoloResult(true, null);
+    return;
+  }
+  state.solo.cursor += 1;
+  renderSolo();
+}
+
+function soloLaugh() {
+  if (!state.solo.active) return;
+  const entry = parsePromptEntry(state.solo.shuffledDeck[state.solo.cursor]);
+  triggerLaughFlash({
+    id: "solo_" + Date.now(),
+    targetName: "あなた",
+    remainingLives: 0,
+    prompt: entry.text
+  });
+  showSoloResult(false, entry);
+}
+
+function showSoloResult(allCleared, outEntry) {
+  state.solo.active = false;
+  const isNewRecord = state.solo.streak > state.solo.best;
+  if (isNewRecord) {
+    state.solo.best = state.solo.streak;
+    localStorage.setItem("warattara_solo_best", String(state.solo.best));
+  }
+
+  el.soloResultKicker.textContent = allCleared ? "ALL CLEAR!" : "SOLO RESULT";
+  el.soloResultScore.textContent = `${state.solo.streak} 問連続クリア`;
+  el.soloResultCaption.textContent = allCleared
+    ? `全 ${state.solo.shuffledDeck.length} 問を真顔で完全制覇！`
+    : `自己ベスト: ${state.solo.best} 問`;
+  el.soloNewRecord.classList.toggle("hidden", !isNewRecord);
+
+  if (allCleared || !outEntry) {
+    el.soloOutPanel.classList.add("hidden");
+  } else {
+    el.soloOutPanel.classList.remove("hidden");
+    el.soloOutPrompt.textContent = outEntry.text;
+    el.soloOutNote.textContent = outEntry.note;
+    el.soloOutNote.classList.toggle("hidden", !outEntry.note);
+  }
+
+  switchView("soloResult");
+}
+
+function exitSolo() {
+  state.solo.active = false;
+  switchView("home");
+}
+
 // Event Listeners
 function bindEvents() {
   el.btnCreateRoom.addEventListener("click", createRoom);
   el.btnJoinRoom.addEventListener("click", joinRoom);
+  el.btnStartSolo.addEventListener("click", startSolo);
   el.inputRoomCode.addEventListener("keydown", (e) => {
     if (e.key === "Enter") joinRoom();
   });
@@ -747,7 +868,16 @@ function bindEvents() {
 
   // Deck Modal
   el.btnOpenDeck.addEventListener("click", () => {
+    state.deckEditorContext = "room";
     const currentDeck = state.room?.deck || SAMPLE_DECK;
+    el.deckTextarea.value = currentDeck.map(formatPromptForEditor).join("\n");
+    el.deckEditorCount.textContent = String(currentDeck.length);
+    openModal(el.modalDeck);
+  });
+
+  el.btnSoloEditDeck.addEventListener("click", () => {
+    state.deckEditorContext = "solo";
+    const currentDeck = getSoloSourceDeck();
     el.deckTextarea.value = currentDeck.map(formatPromptForEditor).join("\n");
     el.deckEditorCount.textContent = String(currentDeck.length);
     openModal(el.modalDeck);
@@ -775,9 +905,23 @@ function bindEvents() {
       showToast("お題を1件以上入力してください");
       return;
     }
+    if (state.deckEditorContext === "solo") {
+      state.solo.sourceDeck = lines;
+      closeModal(el.modalDeck);
+      showToast(`ソロ用お題を ${lines.length} 件でリスタートしました`);
+      startSolo();
+      return;
+    }
     await saveDeck(lines);
     closeModal(el.modalDeck);
   });
+
+  // Solo Controls
+  el.btnSoloNext.addEventListener("click", soloNext);
+  el.btnSoloLaugh.addEventListener("click", soloLaugh);
+  el.btnSoloExit.addEventListener("click", exitSolo);
+  el.btnSoloRetry.addEventListener("click", startSolo);
+  el.btnSoloHome.addEventListener("click", exitSolo);
 
   // Start & Play
   el.btnStartGame.addEventListener("click", startGame);
