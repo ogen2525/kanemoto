@@ -20,8 +20,8 @@
   --radius-sm: 10px;
   --radius-md: 16px;
   --radius-lg: 22px;
-  --font-sans: 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: 'Dela Gothic One', 'Noto Sans JP', sans-serif;
+  --font-sans: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "BIZ UDPGothic", "Noto Sans CJK JP", "Yu Gothic", "Meiryo", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Hiragino Kaku Gothic StdN", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Yu Gothic", "Meiryo", sans-serif;
 }
 
 *,
@@ -83,6 +83,7 @@ body {
   background: var(--accent-red);
   color: var(--ink-inverse);
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 0.72rem;
   letter-spacing: 0.06em;
   padding: 3px 7px;
@@ -176,6 +177,7 @@ body {
 .hero-title {
   margin: 0 0 10px;
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 1.95rem;
   line-height: 1.25;
   letter-spacing: 0.02em;
@@ -457,6 +459,7 @@ body {
 
 .room-code-value {
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 2rem;
   letter-spacing: 0.14em;
   color: var(--accent-gold);
@@ -736,6 +739,7 @@ body {
 .prompt-text {
   margin: 0;
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: clamp(1.35rem, 6vw, 1.85rem);
   line-height: 1.4;
   color: var(--bg-navy);
@@ -804,6 +808,7 @@ body {
 
 .reveal-icon {
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 1.3rem;
   letter-spacing: 0.14em;
   color: var(--bg-navy);
@@ -845,6 +850,7 @@ body {
 
 .winner-kicker {
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 0.9rem;
   letter-spacing: 0.2em;
   color: var(--accent-gold);
@@ -854,6 +860,7 @@ body {
 .winner-name {
   margin: 0 0 8px;
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 2rem;
   color: var(--ink-inverse);
 }
@@ -1049,6 +1056,7 @@ body {
 
 .laugh-flash-tag {
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 3rem;
   letter-spacing: 0.1em;
   color: var(--accent-gold);
@@ -1056,6 +1064,7 @@ body {
 
 .laugh-flash-name {
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 1.8rem;
   margin-top: 6px;
 }
@@ -1147,6 +1156,7 @@ body {
   background: var(--accent-gold);
   color: var(--bg-navy);
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 0.82rem;
   letter-spacing: 0.08em;
 }
@@ -1154,6 +1164,7 @@ body {
 .solo-out-prompt {
   margin: 10px 0 0;
   font-family: var(--font-display);
+  font-weight: 900;
   font-size: 1.35rem;
   color: var(--bg-navy);
 }
