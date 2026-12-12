@@ -1,0 +1,816 @@
+import { RoomStore } from "./room-store.js";
+import { SAMPLE_DECK } from "./sample-deck.js";
+
+const store = new RoomStore();
+
+// セッション（タブ）ごとに固有のプレイヤーIDを発行（複数タブでのテスト対応）
+function getOrCreatePlayerId() {
+  let id = sessionStorage.getItem("warattara_player_id");
+  if (!id) {
+    id = "p_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    sessionStorage.setItem("warattara_player_id", id);
+  }
+  return id;
+}
+
+const state = {
+  playerId: getOrCreatePlayerId(),
+  roomCode: null,
+  room: null,
+  unsubscribe: null,
+  lastHandledEventId: null
+};
+
+// DOM References
+const el = {
+  modeIndicator: document.getElementById("mode-indicator"),
+  localModeNotice: document.getElementById("local-mode-notice"),
+  views: {
+    home: document.getElementById("view-home"),
+    lobby: document.getElementById("view-lobby"),
+    game: document.getElementById("view-game"),
+    result: document.getElementById("view-result")
+  },
+  // Home
+  inputNickname: document.getElementById("input-nickname"),
+  inputRoomCode: document.getElementById("input-room-code"),
+  btnCreateRoom: document.getElementById("btn-create-room"),
+  btnJoinRoom: document.getElementById("btn-join-room"),
+  // Lobby
+  lobbyRoomCode: document.getElementById("lobby-room-code"),
+  btnCopyInvite: document.getElementById("btn-copy-invite"),
+  btnLeaveLobby: document.getElementById("btn-leave-lobby"),
+  lobbyPlayerCount: document.getElementById("lobby-player-count"),
+  lobbyPlayerList: document.getElementById("lobby-player-list"),
+  hostOnlyBadge: document.getElementById("host-only-badge"),
+  settingLives: document.getElementById("setting-lives"),
+  settingVisibility: document.getElementById("setting-visibility"),
+  deckCountLabel: document.getElementById("deck-count-label"),
+  btnOpenDeck: document.getElementById("btn-open-deck"),
+  btnStartGame: document.getElementById("btn-start-game"),
+  lobbyWaitMsg: document.getElementById("lobby-wait-msg"),
+  // Game
+  gameRoundNum: document.getElementById("game-round-num"),
+  gameAliveCount: document.getElementById("game-alive-count"),
+  gamePlayersStrip: document.getElementById("game-players-strip"),
+  turnBanner: document.getElementById("turn-banner"),
+  turnBannerText: document.getElementById("turn-banner-text"),
+  cardReaderLabel: document.getElementById("card-reader-label"),
+  cardIndexLabel: document.getElementById("card-index-label"),
+  promptText: document.getElementById("prompt-text"),
+  btnRevealCard: document.getElementById("btn-reveal-card"),
+  readerControls: document.getElementById("reader-controls"),
+  btnNextTurn: document.getElementById("btn-next-turn"),
+  btnSelfLaugh: document.getElementById("btn-self-laugh"),
+  btnReportLaugh: document.getElementById("btn-report-laugh"),
+  // Result
+  resultWinnerName: document.getElementById("result-winner-name"),
+  resultLogList: document.getElementById("result-log-list"),
+  resultRankingList: document.getElementById("result-ranking-list"),
+  btnBackToLobby: document.getElementById("btn-back-to-lobby"),
+  btnExitGame: document.getElementById("btn-exit-game"),
+  // Modals & Overlays
+  modalDeck: document.getElementById("modal-deck"),
+  deckTextarea: document.getElementById("deck-textarea"),
+  deckEditorCount: document.getElementById("deck-editor-count"),
+  btnResetSampleDeck: document.getElementById("btn-reset-sample-deck"),
+  btnSaveDeck: document.getElementById("btn-save-deck"),
+  modalReport: document.getElementById("modal-report"),
+  reportPlayerList: document.getElementById("report-player-list"),
+  modalSetup: document.getElementById("modal-setup"),
+  btnSetupHelp: document.getElementById("btn-setup-help"),
+  laughFlash: document.getElementById("laugh-flash"),
+  laughFlashName: document.getElementById("laugh-flash-name"),
+  laughFlashDetail: document.getElementById("laugh-flash-detail"),
+  toastContainer: document.getElementById("toast-container")
+};
+
+// Utilities
+function generateRoomCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 4; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+}
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function showToast(message) {
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  toast.textContent = message;
+  el.toastContainer.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, 2600);
+}
+
+function switchView(viewName) {
+  Object.entries(el.views).forEach(([key, node]) => {
+    node.classList.toggle("active", key === viewName);
+  });
+}
+
+function openModal(modalEl) {
+  modalEl.classList.remove("hidden");
+}
+
+function closeModal(modalEl) {
+  modalEl.classList.add("hidden");
+}
+
+function getPlayersArray(room) {
+  const map = room?.players || {};
+  return Object.values(map).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+}
+
+function getAlivePlayers(room) {
+  return getPlayersArray(room).filter((p) => (p.lives ?? 0) > 0);
+}
+
+function getCurrentReaderId(room) {
+  const order = room?.game?.turnOrder || [];
+  if (order.length === 0) return null;
+  return order[room.game.turnIndex % order.length] || null;
+}
+
+function getCurrentPrompt(room) {
+  const deck = room?.game?.shuffledDeck || [];
+  if (deck.length === 0) return "お題がありません";
+  const idx = (room.game.deckCursor || 0) % deck.length;
+  return deck[idx];
+}
+
+function renderHearts(lives, maxLives) {
+  if (lives <= 0) return "OUT";
+  return "♥".repeat(lives) + "♡".repeat(Math.max(0, maxLives - lives));
+}
+
+function triggerLaughFlash(event) {
+  if (!event || !event.id || event.id === state.lastHandledEventId) return;
+  state.lastHandledEventId = event.id;
+  el.laughFlashName.textContent = `${event.targetName} が笑った！`;
+  el.laughFlashDetail.textContent =
+    event.remainingLives <= 0
+      ? `「${event.prompt}」で脱落！`
+      : `「${event.prompt}」でライフ -1（残り ${event.remainingLives}）`;
+  el.laughFlash.classList.remove("hidden");
+  setTimeout(() => {
+    el.laughFlash.classList.add("hidden");
+  }, 1900);
+}
+
+// Room Operations
+async function createRoom() {
+  const nickname = el.inputNickname.value.trim();
+  if (!nickname) {
+    showToast("ニックネームを入力してください");
+    el.inputNickname.focus();
+    return;
+  }
+  localStorage.setItem("warattara_nickname", nickname);
+
+  const code = generateRoomCode();
+  const initialRoom = {
+    code,
+    hostId: state.playerId,
+    status: "lobby",
+    createdAt: Date.now(),
+    settings: {
+      lives: 1,
+      visibility: "all"
+    },
+    deck: [...SAMPLE_DECK],
+    players: {
+      [state.playerId]: {
+        id: state.playerId,
+        name: nickname,
+        joinedAt: Date.now(),
+        lives: 1,
+        eliminatedAt: null
+      }
+    },
+    game: null
+  };
+
+  await store.setRoom(code, initialRoom);
+  enterRoom(code);
+}
+
+async function joinRoom() {
+  const nickname = el.inputNickname.value.trim();
+  const code = el.inputRoomCode.value.trim().toUpperCase();
+  if (!nickname) {
+    showToast("ニックネームを入力してください");
+    el.inputNickname.focus();
+    return;
+  }
+  if (!code) {
+    showToast("部屋コードを入力してください");
+    el.inputRoomCode.focus();
+    return;
+  }
+  localStorage.setItem("warattara_nickname", nickname);
+
+  const existing = await store.getRoom(code);
+  if (!existing) {
+    showToast(`部屋「${code}」が見つかりません`);
+    return;
+  }
+  if (existing.status !== "lobby" && !(existing.players && existing.players[state.playerId])) {
+    showToast("この部屋はすでにゲーム進行中です");
+    return;
+  }
+
+  await store.updateRoom(code, (room) => {
+    room.players = room.players || {};
+    if (!room.players[state.playerId]) {
+      room.players[state.playerId] = {
+        id: state.playerId,
+        name: nickname,
+        joinedAt: Date.now(),
+        lives: room.settings?.lives || 1,
+        eliminatedAt: null
+      };
+    } else {
+      room.players[state.playerId].name = nickname;
+    }
+    return room;
+  });
+
+  enterRoom(code);
+}
+
+function enterRoom(code) {
+  if (state.unsubscribe) {
+    state.unsubscribe();
+    state.unsubscribe = null;
+  }
+  state.roomCode = code;
+  state.lastHandledEventId = null;
+
+  const url = new URL(window.location.href);
+  url.searchParams.set("room", code);
+  window.history.replaceState({}, "", url);
+
+  state.unsubscribe = store.subscribeRoom(code, (room) => {
+    state.room = room;
+    if (!room) {
+      showToast("部屋が解散されました");
+      leaveLocalState();
+      return;
+    }
+    renderRoom(room);
+  });
+}
+
+function leaveLocalState() {
+  if (state.unsubscribe) {
+    state.unsubscribe();
+    state.unsubscribe = null;
+  }
+  state.roomCode = null;
+  state.room = null;
+  const url = new URL(window.location.href);
+  url.searchParams.delete("room");
+  window.history.replaceState({}, "", url);
+  switchView("home");
+}
+
+async function leaveRoom() {
+  const code = state.roomCode;
+  if (!code) {
+    leaveLocalState();
+    return;
+  }
+  await store.updateRoom(code, (room) => {
+    if (!room.players) return room;
+    delete room.players[state.playerId];
+    const remaining = Object.values(room.players).sort((a, b) => a.joinedAt - b.joinedAt);
+    if (remaining.length === 0) {
+      return null;
+    }
+    if (room.hostId === state.playerId) {
+      room.hostId = remaining[0].id;
+    }
+    return room;
+  });
+  leaveLocalState();
+}
+
+async function updateSetting(key, value) {
+  if (!state.roomCode || !state.room || state.room.hostId !== state.playerId) return;
+  await store.updateRoom(state.roomCode, (room) => {
+    room.settings = room.settings || { lives: 1, visibility: "all" };
+    room.settings[key] = value;
+    if (key === "lives" && room.players) {
+      Object.values(room.players).forEach((p) => {
+        p.lives = value;
+      });
+    }
+    return room;
+  });
+}
+
+async function saveDeck(lines) {
+  if (!state.roomCode) return;
+  await store.updateRoom(state.roomCode, (room) => {
+    room.deck = lines;
+    return room;
+  });
+  showToast(`お題を ${lines.length} 件保存しました`);
+}
+
+async function startGame() {
+  if (!state.roomCode || !state.room) return;
+  const players = getPlayersArray(state.room);
+  if (players.length < 2) {
+    showToast("ゲームを開始するには2人以上の参加が必要です");
+    return;
+  }
+  const deck = state.room.deck || [];
+  if (deck.length === 0) {
+    showToast("お題を1件以上登録してください");
+    return;
+  }
+
+  await store.updateRoom(state.roomCode, (room) => {
+    const maxLives = room.settings?.lives || 1;
+    const playerList = Object.values(room.players || {});
+    playerList.forEach((p) => {
+      p.lives = maxLives;
+      p.eliminatedAt = null;
+    });
+    const order = shuffleArray(playerList.map((p) => p.id));
+    room.status = "playing";
+    room.game = {
+      round: 1,
+      turnOrder: order,
+      turnIndex: 0,
+      shuffledDeck: shuffleArray(room.deck || SAMPLE_DECK),
+      deckCursor: 0,
+      revealed: false,
+      lastEvent: null,
+      logs: []
+    };
+    return room;
+  });
+}
+
+async function revealCurrentCard() {
+  if (!state.roomCode || !state.room) return;
+  const readerId = getCurrentReaderId(state.room);
+  if (readerId !== state.playerId) return;
+
+  await store.updateRoom(state.roomCode, (room) => {
+    if (room.game) {
+      room.game.revealed = true;
+    }
+    return room;
+  });
+}
+
+function advanceTurnOnRoom(room) {
+  const order = room.game.turnOrder || [];
+  const total = order.length;
+  if (total === 0) return;
+
+  let nextIdx = room.game.turnIndex;
+  let wrapped = false;
+  for (let step = 1; step <= total; step++) {
+    const candidate = (room.game.turnIndex + step) % total;
+    if (candidate <= room.game.turnIndex) wrapped = true;
+    const pid = order[candidate];
+    if (room.players?.[pid] && room.players[pid].lives > 0) {
+      nextIdx = candidate;
+      break;
+    }
+  }
+
+  room.game.turnIndex = nextIdx;
+  if (wrapped) {
+    room.game.round = (room.game.round || 1) + 1;
+  }
+
+  const nextCursor = (room.game.deckCursor || 0) + 1;
+  if (nextCursor >= (room.game.shuffledDeck?.length || 1)) {
+    room.game.shuffledDeck = shuffleArray(room.deck || SAMPLE_DECK);
+    room.game.deckCursor = 0;
+  } else {
+    room.game.deckCursor = nextCursor;
+  }
+  room.game.revealed = false;
+}
+
+async function nextTurn() {
+  if (!state.roomCode || !state.room) return;
+  const readerId = getCurrentReaderId(state.room);
+  if (readerId !== state.playerId) return;
+
+  await store.updateRoom(state.roomCode, (room) => {
+    if (room.status !== "playing" || !room.game) return room;
+    advanceTurnOnRoom(room);
+    return room;
+  });
+}
+
+async function recordLaugh(targetPlayerId) {
+  if (!state.roomCode || !state.room) return;
+
+  await store.updateRoom(state.roomCode, (room) => {
+    if (room.status !== "playing" || !room.game) return room;
+    const target = room.players?.[targetPlayerId];
+    if (!target || target.lives <= 0) return room;
+
+    const currentPrompt = getCurrentPrompt(room);
+    target.lives = Math.max(0, target.lives - 1);
+    if (target.lives === 0) {
+      target.eliminatedAt = Date.now();
+    }
+
+    room.game.logs = room.game.logs || [];
+    room.game.logs.push({
+      round: room.game.round || 1,
+      targetId: target.id,
+      targetName: target.name,
+      prompt: currentPrompt,
+      remainingLives: target.lives,
+      timestamp: Date.now()
+    });
+
+    room.game.lastEvent = {
+      id: "ev_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      type: "laugh",
+      targetId: target.id,
+      targetName: target.name,
+      remainingLives: target.lives,
+      prompt: currentPrompt,
+      timestamp: Date.now()
+    };
+
+    const alive = Object.values(room.players || {}).filter((p) => p.lives > 0);
+    if (alive.length <= 1) {
+      room.status = "finished";
+    } else if (target.lives === 0 && getCurrentReaderId(room) === target.id) {
+      advanceTurnOnRoom(room);
+    }
+    return room;
+  });
+}
+
+async function returnToLobby() {
+  if (!state.roomCode || !state.room) return;
+  await store.updateRoom(state.roomCode, (room) => {
+    const maxLives = room.settings?.lives || 1;
+    Object.values(room.players || {}).forEach((p) => {
+      p.lives = maxLives;
+      p.eliminatedAt = null;
+    });
+    room.status = "lobby";
+    room.game = null;
+    return room;
+  });
+}
+
+// Rendering
+function renderRoom(room) {
+  if (room.status === "lobby") {
+    renderLobby(room);
+    switchView("lobby");
+  } else if (room.status === "playing") {
+    renderGame(room);
+    switchView("game");
+    if (room.game?.lastEvent) {
+      triggerLaughFlash(room.game.lastEvent);
+    }
+  } else if (room.status === "finished") {
+    renderResult(room);
+    switchView("result");
+    if (room.game?.lastEvent) {
+      triggerLaughFlash(room.game.lastEvent);
+    }
+  }
+}
+
+function renderLobby(room) {
+  const isHost = room.hostId === state.playerId;
+  const players = getPlayersArray(room);
+
+  el.lobbyRoomCode.textContent = room.code;
+  el.lobbyPlayerCount.textContent = String(players.length);
+
+  el.lobbyPlayerList.innerHTML = "";
+  players.forEach((p) => {
+    const li = document.createElement("li");
+    li.className = "player-item";
+
+    const left = document.createElement("div");
+    left.className = "player-item-left";
+
+    const avatar = document.createElement("span");
+    avatar.className = "player-avatar";
+    avatar.textContent = p.name.slice(0, 1);
+
+    const nameSpan = document.createElement("span");
+    nameSpan.textContent = p.name;
+
+    left.append(avatar, nameSpan);
+
+    const right = document.createElement("div");
+    if (p.id === room.hostId) {
+      const badge = document.createElement("span");
+      badge.className = "role-badge";
+      badge.textContent = "ホスト";
+      right.appendChild(badge);
+    } else if (p.id === state.playerId) {
+      const me = document.createElement("span");
+      me.className = "me-badge";
+      me.textContent = "あなた";
+      right.appendChild(me);
+    }
+
+    li.append(left, right);
+    el.lobbyPlayerList.appendChild(li);
+  });
+
+  // Settings
+  const lives = room.settings?.lives || 1;
+  const visibility = room.settings?.visibility || "all";
+
+  el.settingLives.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.classList.toggle("active", Number(btn.dataset.value) === lives);
+    btn.disabled = !isHost;
+  });
+  el.settingVisibility.querySelectorAll(".seg-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.value === visibility);
+    btn.disabled = !isHost;
+  });
+
+  el.hostOnlyBadge.textContent = isHost ? "あなたがホストです" : "ホストが変更可能";
+  el.deckCountLabel.textContent = String((room.deck || []).length);
+
+  el.btnStartGame.classList.toggle("hidden", !isHost);
+  el.btnStartGame.disabled = players.length < 2;
+  el.lobbyWaitMsg.classList.toggle("hidden", isHost);
+}
+
+function renderGame(room) {
+  const players = getPlayersArray(room);
+  const alive = getAlivePlayers(room);
+  const maxLives = room.settings?.lives || 1;
+  const readerId = getCurrentReaderId(room);
+  const reader = room.players?.[readerId];
+  const isMyTurn = readerId === state.playerId;
+  const myPlayer = room.players?.[state.playerId];
+  const amIAlive = (myPlayer?.lives ?? 0) > 0;
+  const revealed = Boolean(room.game?.revealed);
+  const visibility = room.settings?.visibility || "all";
+  const prompt = getCurrentPrompt(room);
+
+  el.gameRoundNum.textContent = String(room.game?.round || 1);
+  el.gameAliveCount.textContent = String(alive.length);
+
+  // Players strip
+  el.gamePlayersStrip.innerHTML = "";
+  players.forEach((p) => {
+    const chip = document.createElement("div");
+    chip.className = "strip-chip";
+    if (p.id === readerId) chip.classList.add("is-turn");
+    if (p.lives <= 0) chip.classList.add("is-out");
+
+    const name = document.createElement("div");
+    name.className = "strip-name";
+    name.textContent = p.id === state.playerId ? `${p.name} (自分)` : p.name;
+
+    const livesEl = document.createElement("div");
+    livesEl.className = "strip-lives";
+    livesEl.textContent = renderHearts(p.lives, maxLives);
+
+    chip.append(name, livesEl);
+    el.gamePlayersStrip.appendChild(chip);
+  });
+
+  // Turn banner
+  el.turnBanner.classList.toggle("is-my-turn", isMyTurn);
+  el.turnBannerText.textContent = isMyTurn
+    ? "あなたの番です！お題を声に出して読み上げよう"
+    : `${reader ? reader.name : "---"} さんの読み上げターン`;
+
+  // Card
+  el.cardReaderLabel.textContent = `読み手: ${reader ? reader.name : "---"}`;
+  el.cardIndexLabel.textContent = `#${(room.game?.deckCursor || 0) + 1}`;
+
+  if (isMyTurn) {
+    el.btnRevealCard.classList.toggle("hidden", revealed);
+    el.promptText.classList.remove("is-hidden-text");
+    el.promptText.textContent = prompt;
+  } else {
+    el.btnRevealCard.classList.add("hidden");
+    if (!revealed) {
+      el.promptText.classList.add("is-hidden-text");
+      el.promptText.textContent = `${reader ? reader.name : "読み手"} がカードをめくるのを待っています…`;
+    } else if (visibility === "reader") {
+      el.promptText.classList.add("is-hidden-text");
+      el.promptText.textContent = "読み上げを聞いて耐えてください！";
+    } else {
+      el.promptText.classList.remove("is-hidden-text");
+      el.promptText.textContent = prompt;
+    }
+  }
+
+  // Controls
+  el.readerControls.classList.toggle("hidden", !isMyTurn);
+  el.btnNextTurn.disabled = !revealed;
+  el.btnSelfLaugh.disabled = !amIAlive;
+  el.btnSelfLaugh.textContent = amIAlive ? "自分が笑ってしまった！" : "あなたは脱落済みです";
+}
+
+function renderResult(room) {
+  const players = getPlayersArray(room);
+  const alive = players.filter((p) => p.lives > 0);
+  const eliminated = players
+    .filter((p) => p.lives <= 0)
+    .sort((a, b) => (b.eliminatedAt || 0) - (a.eliminatedAt || 0));
+
+  const winner = alive[0] || eliminated[0];
+  el.resultWinnerName.textContent = winner ? winner.name : "引き分け";
+
+  // Ranking
+  const ranking = [...alive, ...eliminated];
+  el.resultRankingList.innerHTML = "";
+  ranking.forEach((p, idx) => {
+    const li = document.createElement("li");
+    li.textContent = `${p.name}${idx === 0 ? "（優勝）" : ""}`;
+    el.resultRankingList.appendChild(li);
+  });
+
+  // Logs
+  const logs = room.game?.logs || [];
+  el.resultLogList.innerHTML = "";
+  if (logs.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = "記録がありません";
+    el.resultLogList.appendChild(li);
+  } else {
+    logs.forEach((item) => {
+      const li = document.createElement("li");
+      li.innerHTML = `R${item.round}: <strong>${escapeHtml(item.targetName)}</strong> が <span class="log-prompt">${escapeHtml(item.prompt)}</span> で笑った（${item.remainingLives <= 0 ? "脱落" : `残ライフ ${item.remainingLives}`}）`;
+      el.resultLogList.appendChild(li);
+    });
+  }
+
+  const isHost = room.hostId === state.playerId;
+  el.btnBackToLobby.classList.toggle("hidden", !isHost);
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+// Event Listeners
+function bindEvents() {
+  el.btnCreateRoom.addEventListener("click", createRoom);
+  el.btnJoinRoom.addEventListener("click", joinRoom);
+  el.inputRoomCode.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") joinRoom();
+  });
+
+  el.btnCopyInvite.addEventListener("click", async () => {
+    const shareUrl = window.location.href;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("招待リンクをコピーしました！");
+    } catch {
+      showToast(`コード: ${state.roomCode} を共有してください`);
+    }
+  });
+
+  el.btnLeaveLobby.addEventListener("click", leaveRoom);
+
+  el.settingLives.addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn || btn.disabled) return;
+    updateSetting("lives", Number(btn.dataset.value));
+  });
+
+  el.settingVisibility.addEventListener("click", (e) => {
+    const btn = e.target.closest(".seg-btn");
+    if (!btn || btn.disabled) return;
+    updateSetting("visibility", btn.dataset.value);
+  });
+
+  // Deck Modal
+  el.btnOpenDeck.addEventListener("click", () => {
+    const currentDeck = state.room?.deck || SAMPLE_DECK;
+    el.deckTextarea.value = currentDeck.join("\n");
+    el.deckEditorCount.textContent = String(currentDeck.length);
+    openModal(el.modalDeck);
+  });
+
+  el.deckTextarea.addEventListener("input", () => {
+    const lines = el.deckTextarea.value
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    el.deckEditorCount.textContent = String(lines.length);
+  });
+
+  el.btnResetSampleDeck.addEventListener("click", () => {
+    el.deckTextarea.value = SAMPLE_DECK.join("\n");
+    el.deckEditorCount.textContent = String(SAMPLE_DECK.length);
+  });
+
+  el.btnSaveDeck.addEventListener("click", async () => {
+    const lines = el.deckTextarea.value
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      showToast("お題を1件以上入力してください");
+      return;
+    }
+    await saveDeck(lines);
+    closeModal(el.modalDeck);
+  });
+
+  // Start & Play
+  el.btnStartGame.addEventListener("click", startGame);
+  el.btnRevealCard.addEventListener("click", revealCurrentCard);
+  el.btnNextTurn.addEventListener("click", nextTurn);
+
+  el.btnSelfLaugh.addEventListener("click", () => {
+    recordLaugh(state.playerId);
+  });
+
+  el.btnReportLaugh.addEventListener("click", () => {
+    if (!state.room) return;
+    const alive = getAlivePlayers(state.room);
+    el.reportPlayerList.innerHTML = "";
+    alive.forEach((p) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "report-target-btn";
+      btn.innerHTML = `<span>${escapeHtml(p.name)}${p.id === state.playerId ? "（自分）" : ""}</span><span>${renderHearts(p.lives, state.room.settings?.lives || 1)}</span>`;
+      btn.addEventListener("click", async () => {
+        closeModal(el.modalReport);
+        await recordLaugh(p.id);
+      });
+      el.reportPlayerList.appendChild(btn);
+    });
+    openModal(el.modalReport);
+  });
+
+  el.btnBackToLobby.addEventListener("click", returnToLobby);
+  el.btnExitGame.addEventListener("click", leaveRoom);
+
+  el.btnSetupHelp.addEventListener("click", () => openModal(el.modalSetup));
+
+  document.querySelectorAll("[data-close-modal]").forEach((node) => {
+    node.addEventListener("click", () => {
+      const targetId = node.getAttribute("data-close-modal");
+      const modal = document.getElementById(targetId);
+      if (modal) closeModal(modal);
+    });
+  });
+}
+
+// Bootstrap
+async function init() {
+  const mode = await store.init();
+  if (mode === "firebase") {
+    el.modeIndicator.textContent = "Firebase接続";
+    el.modeIndicator.classList.add("is-firebase");
+    el.localModeNotice.classList.add("hidden");
+  } else {
+    el.modeIndicator.textContent = "ローカルテスト";
+    el.localModeNotice.classList.remove("hidden");
+  }
+
+  const savedName = localStorage.getItem("warattara_nickname");
+  if (savedName) {
+    el.inputNickname.value = savedName;
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const roomParam = params.get("room");
+  if (roomParam) {
+    el.inputRoomCode.value = roomParam.toUpperCase();
+  }
+
+  bindEvents();
+}
+
+init();

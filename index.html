@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>笑ったら負けゲーム — マルチプレイ読み上げカードゲーム</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23d62828'/><text x='50%25' y='56%25' text-anchor='middle' dominant-baseline='middle' font-family='sans-serif' font-weight='900' font-size='24' fill='%23fffdf9'>OUT</text></svg>">
+  <meta name="description" content="友達とスマホで遊べるターン制「笑ったら負け」ブラウザゲーム。部屋を作って参加し、表示されるお題を読み上げて笑った方が負け。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Noto+Sans+JP:wght@400;600;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Status Bar -->
+    <header class="top-bar">
+      <div class="brand-mark">
+        <span class="brand-badge">OUT</span>
+        <span class="brand-name">笑ったら負け</span>
+      </div>
+      <div class="top-bar-actions">
+        <span id="mode-indicator" class="mode-chip" title="接続モード">ローカルテスト</span>
+        <button id="btn-setup-help" class="icon-btn" type="button" aria-label="Firebase設定ガイド">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main View Container -->
+    <main id="view-container" class="view-container">
+      <!-- HOME VIEW -->
+      <section id="view-home" class="view active" aria-labelledby="home-title">
+        <div class="hero-block">
+          <h1 id="home-title" class="hero-title">読み上げて<br>笑ったら即アウト。</h1>
+          <p class="hero-subtitle">部屋を作ってスマホで参加。順番に表示されるお題を真顔で読み上げよう。</p>
+        </div>
+
+        <div class="panel">
+          <div class="field-group">
+            <label for="input-nickname" class="field-label">あなたのニックネーム</label>
+            <input id="input-nickname" class="text-input" type="text" maxlength="12" placeholder="例：たろう" autocomplete="off">
+          </div>
+
+          <div class="action-stack">
+            <button id="btn-create-room" class="btn btn-primary btn-lg" type="button">
+              新しく部屋を作る
+            </button>
+
+            <div class="divider-row"><span>または</span></div>
+
+            <div class="join-row">
+              <input id="input-room-code" class="text-input code-input" type="text" maxlength="6" placeholder="部屋コード (例: A7K2)" autocomplete="off">
+              <button id="btn-join-room" class="btn btn-secondary" type="button">参加する</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="local-mode-notice" class="notice-card">
+          <div class="notice-title">ローカルテストモードで動作中</div>
+          <p class="notice-text">Firebase未設定のため、同じブラウザの別タブ同士でリアルタイム同期テストができます。スマホ同士で遊ぶには <code>js/firebase-config.js</code> にFirebase設定を貼り付けてください。</p>
+        </div>
+      </section>
+
+      <!-- LOBBY VIEW -->
+      <section id="view-lobby" class="view" aria-labelledby="lobby-room-code">
+        <div class="room-banner">
+          <div class="room-banner-meta">ルームコード</div>
+          <div class="room-code-row">
+            <span id="lobby-room-code" class="room-code-value">----</span>
+            <button id="btn-copy-invite" class="btn btn-sm btn-outline-light" type="button">招待リンクをコピー</button>
+          </div>
+          <p class="room-banner-hint">友達にコードか招待リンクを共有してください</p>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">参加プレイヤー (<span id="lobby-player-count">0</span>人)</h2>
+            <button id="btn-leave-lobby" class="btn-text-danger" type="button">退出</button>
+          </div>
+          <ul id="lobby-player-list" class="player-list"></ul>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2 class="panel-title">ルール設定</h2>
+            <span id="host-only-badge" class="subtle-tag">ホストが変更可能</span>
+          </div>
+
+          <div class="settings-grid">
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">ライフ数</span>
+                <span class="setting-desc">0になると脱落</span>
+              </div>
+              <div class="segmented" id="setting-lives" role="group" aria-label="ライフ数">
+                <button type="button" class="seg-btn" data-value="1">1 (即死)</button>
+                <button type="button" class="seg-btn" data-value="2">2</button>
+                <button type="button" class="seg-btn" data-value="3">3</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">お題の公開範囲</span>
+                <span class="setting-desc">全員の画面に表示するか</span>
+              </div>
+              <div class="segmented" id="setting-visibility" role="group" aria-label="お題の公開範囲">
+                <button type="button" class="seg-btn" data-value="all">全員に表示</button>
+                <button type="button" class="seg-btn" data-value="reader">読み手のみ</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <span class="setting-name">お題デッキ</span>
+                <span class="setting-desc">登録済み: <strong id="deck-count-label">0</strong> 件</span>
+              </div>
+              <button id="btn-open-deck" class="btn btn-sm btn-secondary" type="button">お題を編集</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-footer">
+          <button id="btn-start-game" class="btn btn-primary btn-lg" type="button">ゲームを開始する</button>
+          <p id="lobby-wait-msg" class="wait-msg">ホストがゲームを開始するのを待っています…</p>
+        </div>
+      </section>
+
+      <!-- GAME VIEW -->
+      <section id="view-game" class="view" aria-label="ゲームプレイ画面">
+        <div class="game-status-bar">
+          <div class="turn-pill">
+            ROUND <strong id="game-round-num">1</strong>
+          </div>
+          <div class="alive-pill">
+            残り <strong id="game-alive-count">0</strong> 人
+          </div>
+        </div>
+
+        <!-- Players Strip -->
+        <div id="game-players-strip" class="players-strip" aria-label="プレイヤー状況"></div>
+
+        <!-- Current Turn Banner -->
+        <div id="turn-banner" class="turn-banner">
+          <span id="turn-banner-text">読み込み中…</span>
+        </div>
+
+        <!-- Prompt Card -->
+        <div class="card-stage">
+          <div id="prompt-card" class="prompt-card">
+            <div class="card-top-meta">
+              <span id="card-reader-label">読み手: ---</span>
+              <span id="card-index-label">#1</span>
+            </div>
+            <div id="prompt-card-body" class="prompt-card-body">
+              <p id="prompt-text" class="prompt-text">---</p>
+            </div>
+            <button id="btn-reveal-card" class="reveal-overlay" type="button">
+              <span class="reveal-icon">TAP</span>
+              <span class="reveal-label">タップしてお題を表示</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Action Controls -->
+        <div class="game-controls">
+          <div id="reader-controls" class="control-group hidden">
+            <button id="btn-next-turn" class="btn btn-primary btn-lg" type="button">
+              読み上げ完了 → 次の人へ
+            </button>
+          </div>
+
+          <div class="laugh-section">
+            <button id="btn-self-laugh" class="btn btn-danger btn-lg" type="button">
+              自分が笑ってしまった！
+            </button>
+            <button id="btn-report-laugh" class="btn btn-outline-danger" type="button">
+              誰かが笑ったと判定する
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RESULT VIEW -->
+      <section id="view-result" class="view" aria-labelledby="result-winner-name">
+        <div class="winner-card">
+          <div class="winner-kicker">WINNER</div>
+          <h2 id="result-winner-name" class="winner-name">---</h2>
+          <p class="winner-caption">最後まで真顔を貫き通した勝者！</p>
+        </div>
+
+        <div class="panel">
+          <h3 class="panel-title">爆笑ログ（脱落・ライフ減少の記録）</h3>
+          <ol id="result-log-list" class="log-list"></ol>
+        </div>
+
+        <div class="panel">
+          <h3 class="panel-title">最終順位</h3>
+          <ol id="result-ranking-list" class="ranking-list"></ol>
+        </div>
+
+        <div class="result-footer">
+          <button id="btn-back-to-lobby" class="btn btn-primary btn-lg" type="button">
+            同じ部屋でもう一度遊ぶ
+          </button>
+          <button id="btn-exit-game" class="btn btn-secondary" type="button">
+            トップ画面へ戻る
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Toast / Event Overlay -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Dramatic Laugh Overlay -->
+    <div id="laugh-flash" class="laugh-flash hidden" aria-live="assertive">
+      <div class="laugh-flash-box">
+        <div class="laugh-flash-tag">OUT!</div>
+        <div id="laugh-flash-name" class="laugh-flash-name">---</div>
+        <div id="laugh-flash-detail" class="laugh-flash-detail">---</div>
+      </div>
+    </div>
+
+    <!-- MODAL: Deck Editor -->
+    <div id="modal-deck" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-deck-title">
+      <div class="modal-backdrop" data-close-modal="modal-deck"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h2 id="modal-deck-title" class="modal-title">お題デッキの編集</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-deck" aria-label="閉じる">✕</button>
+        </div>
+        <p class="modal-desc">
+          1行につき1つのお題を入力してください。友達との内輪ネタや好きなお題リストをまとめて貼り付けられます。
+        </p>
+        <textarea id="deck-textarea" class="deck-textarea" rows="10" placeholder="1行に1つお題を入力..."></textarea>
+        <div class="modal-meta-row">
+          <span>合計: <strong id="deck-editor-count">0</strong> 件</span>
+          <button id="btn-reset-sample-deck" type="button" class="btn-text">サンプルお題に戻す</button>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-deck">キャンセル</button>
+          <button id="btn-save-deck" type="button" class="btn btn-primary">このお題で保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: Report Laugh Target -->
+    <div id="modal-report" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-report-title">
+      <div class="modal-backdrop" data-close-modal="modal-report"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h2 id="modal-report-title" class="modal-title">誰が笑いましたか？</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-report" aria-label="閉じる">✕</button>
+        </div>
+        <p class="modal-desc">笑ってしまったプレイヤーをタップしてください（ライフが1減ります）。</p>
+        <div id="report-player-list" class="report-player-list"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-report">キャンセル</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODAL: Firebase Setup Guide -->
+    <div id="modal-setup" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-setup-title">
+      <div class="modal-backdrop" data-close-modal="modal-setup"></div>
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <h2 id="modal-setup-title" class="modal-title">Firebase Realtime Database 設定手順</h2>
+          <button type="button" class="icon-btn" data-close-modal="modal-setup" aria-label="閉じる">✕</button>
+        </div>
+        <ol class="setup-steps">
+          <li>Firebase Console でプロジェクトを作成し、<strong>Realtime Database</strong> を有効化（テストモードまたはルーム用の読み書きルールを設定）。</li>
+          <li>プロジェクト設定からウェブアプリを追加し、<code>firebaseConfig</code> をコピー。</li>
+          <li><code>js/firebase-config.js</code> の <code>firebaseConfig</code> に貼り付けて保存。</li>
+          <li>GitHub Pages / Firebase Hosting / Vercel などに公開して、スマホからアクセス！</li>
+        </ol>
+        <p class="modal-desc">※設定前はローカルテストモードとして動作し、同じブラウザで2つのタブを開いてマルチプレイの挙動をそのまま試せます。</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary" data-close-modal="modal-setup">閉じる</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
