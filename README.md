@@ -26,7 +26,8 @@ python3 -m http.server 8080
 
 1. [Firebase Console](https://console.firebase.google.com/) でプロジェクトを作成
 2. 左メニューの **構築 → Realtime Database** を開き、「データベースを作成」
-3. **ルール** タブに `database.rules.json` の内容を貼り付けて公開
-4. **プロジェクトの設定 → 全般 → マイアプリ** からウェブアプリを追加し、`firebaseConfig` をコピー
-5. `js/firebase-config.js` の `firebaseConfig` に値を貼り付けて保存
-6. **GitHub Pages / Firebase Hosting / Vercel / Netlify** などの静的ホスティングに公開し、スマホからアクセスしてプレイ！
+3. **構築 → Authentication → Sign-in method** で「匿名」を有効にする（部屋の参加者を見分けるために使います）
+4. Realtime Database の **ルール** タブに `database.rules.json` の内容を貼り付けて公開（必ず匿名ログインを有効にした後で行う）
+5. **プロジェクトの設定 → 全般 → マイアプリ** からウェブアプリを追加し、`firebaseConfig` をコピー
+6. `js/firebase-config.js` の `firebaseConfig` に値を貼り付けて保存
+7. **GitHub Pages / Firebase Hosting / Vercel / Netlify** などの静的ホスティングに公開し、スマホからアクセスしてプレイ！

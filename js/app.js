@@ -3,6 +3,9 @@ import { SAMPLE_DECK } from "./sample-deck.js";
 
 const store = new RoomStore();
 
+// 読み手の接続が切れてから、自動で次の人へ進むまでの待ち時間
+const OFFLINE_SKIP_MS = 8000;
+
 // セッション（タブ）ごとに固有のプレイヤーIDを発行（複数タブでのテスト対応）
 function getOrCreatePlayerId() {
   let id = sessionStorage.getItem("warattara_player_id");
@@ -14,10 +17,12 @@ function getOrCreatePlayerId() {
 }
 
 const state = {
-  playerId: getOrCreatePlayerId(),
+  playerId: null,
   roomCode: null,
   room: null,
   unsubscribe: null,
+  stopPresence: null,
+  offlineSkip: { key: null, timer: null },
   lastHandledEventId: null,
   deckEditorContext: "room",
   solo: {
@@ -171,6 +176,19 @@ function getAlivePlayers(room) {
   return getPlayersArray(room).filter((p) => (p.lives ?? 0) > 0);
 }
 
+function isOffline(player) {
+  return player?.online === false;
+}
+
+function getRanking(room) {
+  const players = getPlayersArray(room);
+  const alive = players.filter((p) => p.lives > 0);
+  const eliminated = players
+    .filter((p) => p.lives <= 0)
+    .sort((a, b) => (b.eliminatedAt || 0) - (a.eliminatedAt || 0));
+  return [...alive, ...eliminated].map((p) => ({ id: p.id, name: p.name }));
+}
+
 function getCurrentReaderId(room) {
   const order = room?.game?.turnOrder || [];
   if (order.length === 0) return null;
@@ -303,7 +321,13 @@ async function createRoom() {
     game: null
   };
 
-  await store.setRoom(code, initialRoom);
+  try {
+    await store.setRoom(code, initialRoom);
+  } catch (err) {
+    console.error("Failed to create room:", err);
+    showToast("部屋を作れませんでした。もう一度お試しください");
+    return;
+  }
   enterRoom(code);
 }
 
@@ -371,10 +395,25 @@ function enterRoom(code) {
       return;
     }
     renderRoom(room);
+    scheduleOfflineSkip(room);
   });
+  state.stopPresence = store.trackPresence(code, state.playerId);
+}
+
+async function stopPresence() {
+  const stop = state.stopPresence;
+  state.stopPresence = null;
+  if (!stop) return;
+  try {
+    await stop();
+  } catch (err) {
+    console.warn("Failed to stop presence:", err);
+  }
 }
 
 function leaveLocalState() {
+  stopPresence();
+  clearOfflineSkip();
   if (state.unsubscribe) {
     state.unsubscribe();
     state.unsubscribe = null;
@@ -393,6 +432,7 @@ async function leaveRoom() {
     leaveLocalState();
     return;
   }
+  await stopPresence();
   await store.updateRoom(code, (room) => {
     if (!room.players) return room;
     delete room.players[state.playerId];
@@ -485,17 +525,13 @@ function advanceTurnOnRoom(room) {
   const total = order.length;
   if (total === 0) return;
 
-  let nextIdx = room.game.turnIndex;
-  let wrapped = false;
-  for (let step = 1; step <= total; step++) {
-    const candidate = (room.game.turnIndex + step) % total;
-    if (candidate <= room.game.turnIndex) wrapped = true;
-    const pid = order[candidate];
-    if (room.players?.[pid] && room.players[pid].lives > 0) {
-      nextIdx = candidate;
-      break;
-    }
-  }
+  // 接続中の生存者を優先し、誰もいなければ接続が切れている生存者に回す
+  const steps = Array.from({ length: total }, (_, i) => i + 1);
+  const playerAt = (step) => room.players?.[order[(room.game.turnIndex + step) % total]];
+  const isAlive = (step) => (playerAt(step)?.lives ?? 0) > 0;
+  const nextStep = steps.find((step) => isAlive(step) && !isOffline(playerAt(step))) ?? steps.find(isAlive) ?? total;
+  const nextIdx = (room.game.turnIndex + nextStep) % total;
+  const wrapped = nextIdx <= room.game.turnIndex;
 
   room.game.turnIndex = nextIdx;
   if (wrapped) {
@@ -522,6 +558,41 @@ async function nextTurn() {
     advanceTurnOnRoom(room);
     return room;
   });
+}
+
+function getTurnKey(room) {
+  return `${room.game.round}:${room.game.turnIndex}:${room.game.deckCursor}`;
+}
+
+function clearOfflineSkip() {
+  clearTimeout(state.offlineSkip.timer);
+  state.offlineSkip = { key: null, timer: null };
+}
+
+// 読み手の接続が切れたままなら、残っている人の端末が次の人へ進める
+function scheduleOfflineSkip(room) {
+  const readerId = room.status === "playing" ? getCurrentReaderId(room) : null;
+  if (!readerId || readerId === state.playerId || !isOffline(room.players?.[readerId])) {
+    clearOfflineSkip();
+    return;
+  }
+  const key = getTurnKey(room);
+  if (state.offlineSkip.key === key) return;
+  clearOfflineSkip();
+  const code = state.roomCode;
+  const timer = setTimeout(() => {
+    clearOfflineSkip();
+    store
+      .updateRoom(code, (latest) => {
+        // 複数の端末が同時に実行しても、進むのは1回だけ
+        if (latest.status !== "playing" || !latest.game || getTurnKey(latest) !== key) return latest;
+        if (!isOffline(latest.players?.[getCurrentReaderId(latest)])) return latest;
+        advanceTurnOnRoom(latest);
+        return latest;
+      })
+      .catch((err) => console.error("Failed to skip offline reader:", err));
+  }, OFFLINE_SKIP_MS);
+  state.offlineSkip = { key, timer };
 }
 
 async function recordLaugh(targetPlayerId) {
@@ -561,6 +632,8 @@ async function recordLaugh(targetPlayerId) {
     const alive = Object.values(room.players || {}).filter((p) => p.lives > 0);
     if (alive.length <= 1) {
       room.status = "finished";
+      // 後から誰かが退出しても順位が変わらないよう、終了時点の順位を残す
+      room.game.ranking = getRanking(room);
     } else if (target.lives === 0 && getCurrentReaderId(room) === target.id) {
       advanceTurnOnRoom(room);
     }
@@ -687,6 +760,7 @@ function renderGame(room) {
     chip.className = "strip-chip";
     if (p.id === readerId) chip.classList.add("is-turn");
     if (p.lives <= 0) chip.classList.add("is-out");
+    if (isOffline(p)) chip.classList.add("is-offline");
 
     const name = document.createElement("div");
     name.className = "strip-name";
@@ -694,7 +768,7 @@ function renderGame(room) {
 
     const livesEl = document.createElement("div");
     livesEl.className = "strip-lives";
-    livesEl.textContent = renderHearts(p.lives, maxLives);
+    livesEl.textContent = isOffline(p) && p.lives > 0 ? "接続切れ" : renderHearts(p.lives, maxLives);
 
     chip.append(name, livesEl);
     el.gamePlayersStrip.appendChild(chip);
@@ -704,7 +778,9 @@ function renderGame(room) {
   el.turnBanner.classList.toggle("is-my-turn", isMyTurn);
   el.turnBannerText.textContent = isMyTurn
     ? "あなたの番です！お題を声に出して読み上げよう"
-    : `${reader ? reader.name : "---"} さんの読み上げターン`;
+    : isOffline(reader)
+      ? `${reader.name} さんの接続が切れました。まもなく次の人へ進みます`
+      : `${reader ? reader.name : "---"} さんの読み上げターン`;
 
   // Card
   el.cardReaderLabel.textContent = `読み手: ${reader ? reader.name : "---"}`;
@@ -747,17 +823,11 @@ function renderGame(room) {
 }
 
 function renderResult(room) {
-  const players = getPlayersArray(room);
-  const alive = players.filter((p) => p.lives > 0);
-  const eliminated = players
-    .filter((p) => p.lives <= 0)
-    .sort((a, b) => (b.eliminatedAt || 0) - (a.eliminatedAt || 0));
-
-  const winner = alive[0] || eliminated[0];
+  const ranking = room.game?.ranking || getRanking(room);
+  const winner = ranking[0];
   el.resultWinnerName.textContent = winner ? winner.name : "引き分け";
 
   // Ranking
-  const ranking = [...alive, ...eliminated];
   el.resultRankingList.innerHTML = "";
   ranking.forEach((p, idx) => {
     const li = document.createElement("li");
@@ -1015,6 +1085,7 @@ function bindEvents() {
 // Bootstrap
 async function init() {
   const mode = await store.init();
+  state.playerId = store.uid || getOrCreatePlayerId();
   if (mode === "firebase") {
     el.modeIndicator.textContent = "Firebase接続";
     el.modeIndicator.classList.add("is-firebase");
