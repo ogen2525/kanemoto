@@ -2,8 +2,8 @@
   "rules": {
     "rooms": {
       "$roomCode": {
-        ".read": true,
-        ".write": true,
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('hostId').val() === auth.uid && newData.child('players').child(auth.uid).exists()) || data.child('players').child(auth.uid).exists() || (data.child('status').val() === 'lobby' && newData.child('status').val() === 'lobby' && newData.child('hostId').val() === data.child('hostId').val() && newData.child('players').child(auth.uid).exists()))",
         ".validate": "$roomCode.matches(/^[A-Z0-9]{4,6}$/)"
       }
     }

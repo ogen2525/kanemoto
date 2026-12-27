@@ -11,6 +11,7 @@ export class RoomStore {
     this.mode = isFirebaseConfigured() ? "firebase" : "local";
     this.db = null;
     this.fb = null;
+    this.uid = null;
     this.channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(CHANNEL_NAME) : null;
     this.localListeners = new Map();
     this._initPromise = null;
@@ -28,6 +29,7 @@ export class RoomStore {
           const app = initializeApp(firebaseConfig);
           this.db = fbDb.getDatabase(app);
           this.fb = fbDb;
+          this.uid = await this._signIn(app);
         } catch (err) {
           console.error("Firebase initialization failed, falling back to local mode:", err);
           this.mode = "local";
@@ -51,6 +53,25 @@ export class RoomStore {
       return this.mode;
     })();
     return this._initPromise;
+  }
+
+  /**
+   * 匿名ログインしてユーザーIDを返す。データベースのルールで参加者を見分けるために使う。
+   * Firebase側で匿名ログインが無効な場合は null を返し、ログインなしで続行する。
+   */
+  async _signIn(app) {
+    try {
+      const { initializeAuth, browserSessionPersistence, signInAnonymously } = await import(
+        "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js"
+      );
+      // タブごとに別プレイヤーとして扱い、再読み込みでは同じIDを保つ
+      const auth = initializeAuth(app, { persistence: browserSessionPersistence });
+      const { user } = await signInAnonymously(auth);
+      return user.uid;
+    } catch (err) {
+      console.warn("Anonymous sign-in is unavailable, continuing without it:", err);
+      return null;
+    }
   }
 
   _localKey(roomCode) {
@@ -119,6 +140,47 @@ export class RoomStore {
     const next = updater(structuredClone(current));
     this._writeLocal(roomCode, next);
     return next;
+  }
+
+  /**
+   * プレイヤーの接続状態を players/{id}/online に反映する。
+   * 戻り値の関数を呼ぶと監視をやめる（退出時は退出の書き込みより先に呼ぶこと）。
+   */
+  trackPresence(roomCode, playerId) {
+    if (this.mode === "firebase") {
+      const playerRef = this.fb.ref(this.db, `rooms/${roomCode}/players/${playerId}`);
+      const disconnect = this.fb.onDisconnect(this.fb.child(playerRef, "online"));
+      const unsub = this.fb.onValue(this.fb.ref(this.db, ".info/connected"), async (snap) => {
+        if (snap.val() !== true) return;
+        try {
+          await disconnect.set(false);
+          await this.fb.runTransaction(playerRef, (player) => (player ? { ...player, online: true } : player));
+        } catch (err) {
+          console.warn("Failed to update presence:", err);
+        }
+      });
+      return async () => {
+        unsub();
+        await disconnect.cancel();
+      };
+    }
+
+    // ページを閉じる途中でも確実に書き込めるよう、同期的に更新する
+    const setOnline = (online) => {
+      const room = this._readLocal(roomCode);
+      if (!room?.players?.[playerId]) return;
+      room.players[playerId].online = online;
+      this._writeLocal(roomCode, room);
+    };
+    const onHide = () => setOnline(false);
+    const onShow = () => setOnline(true);
+    window.addEventListener("pagehide", onHide);
+    window.addEventListener("pageshow", onShow);
+    setOnline(true);
+    return async () => {
+      window.removeEventListener("pagehide", onHide);
+      window.removeEventListener("pageshow", onShow);
+    };
   }
 
   subscribeRoom(roomCode, callback) {

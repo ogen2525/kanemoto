@@ -355,7 +355,8 @@
           <button type="button" class="icon-btn" data-close-modal="modal-setup" aria-label="閉じる">✕</button>
         </div>
         <ol class="setup-steps">
-          <li>Firebase Console でプロジェクトを作成し、<strong>Realtime Database</strong> を有効化（テストモードまたはルーム用の読み書きルールを設定）。</li>
+          <li>Firebase Console でプロジェクトを作成し、<strong>Realtime Database</strong> を有効化。</li>
+          <li>Authentication の Sign-in method で「匿名」を有効にし、その後で <code>database.rules.json</code> の内容をデータベースのルールに貼り付けて公開。</li>
           <li>プロジェクト設定からウェブアプリを追加し、<code>firebaseConfig</code> をコピー。</li>
           <li><code>js/firebase-config.js</code> の <code>firebaseConfig</code> に貼り付けて保存。</li>
           <li>GitHub Pages / Firebase Hosting / Vercel などに公開して、スマホからアクセス！</li>
